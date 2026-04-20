@@ -1,0 +1,91 @@
+# paperclip-copilot-adapter.service
+#
+# This unit is NOT the usual "run a daemon" systemd service, because
+# the adapter is not a daemon — Paperclip spawns one short-lived
+# process per task via its `process` adapter. We keep this unit file
+# in the package as a TEMPLATE for operators who prefer to invoke the
+# adapter via a systemd wrapper (e.g. for journald integration,
+# resource limits) instead of letting Paperclip exec it directly.
+#
+# Deployment pattern: Paperclip's agent config sets
+#   command = systemd-run --user --unit=paperclip-copilot-adapter@%I --wait --pipe --pty -- paperclip-copilot-adapter
+# or, more commonly, Paperclip calls the adapter binary directly and
+# this unit is only used for operator-triggered debugging runs.
+#
+# If you are reading this trying to "start the service", you probably
+# do not need to. Paperclip manages the lifecycle.
+
+[Unit]
+Description=Paperclip Copilot Adapter (per-task instance)
+After=network-online.target
+Wants=network-online.target
+# Rationale: depends on a local Paperclip instance being available on
+# loopback. If Paperclip is on a different host this must be edited.
+Requires=network-online.target
+
+[Service]
+Type=oneshot
+# Rationale for oneshot: one adapter process = one Paperclip task.
+# We do NOT Restart= because Paperclip controls retry logic itself.
+RemainAfterExit=no
+
+# All config via env. Secrets (if any) come from an EnvironmentFile
+# that MUST be chmod 600 and owned by the adapter user.
+EnvironmentFile=-/etc/paperclip/copilot-adapter.env
+Environment=PAPERCLIP_COPILOT_CONFIG=/etc/paperclip/copilot-adapter.yaml
+Environment=PAPERCLIP_COPILOT_LOG_LEVEL=INFO
+
+# Principle of least privilege.
+User=paperclip
+Group=paperclip
+WorkingDirectory=/var/lib/paperclip
+
+# Hardening — rationale per line:
+# NoNewPrivileges: adapter cannot escalate.
+# ProtectSystem=strict: /usr, /boot, /etc read-only to the process.
+# ProtectHome=true: cannot read other users' homes.
+# PrivateTmp: isolated /tmp (Copilot SDK writes socket files here).
+# PrivateDevices: no raw device access.
+# ProtectKernelTunables / ProtectKernelModules / ProtectControlGroups:
+#   standard sandbox trio.
+# RestrictAddressFamilies: only Unix + IPv4/6; no netlink/packet/etc.
+# RestrictNamespaces: cannot create new namespaces.
+# LockPersonality: cannot change syscall emulation mode.
+# SystemCallFilter=@system-service: block esoteric syscalls.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+
+# Writable paths the adapter legitimately needs. Anything else is RO.
+ReadWritePaths=/var/lib/paperclip /var/log/paperclip
+# The adapter reads its YAML config from here.
+ReadOnlyPaths=/etc/paperclip
+
+# Resource caps — prevents a runaway agent from eating the host.
+MemoryMax=2G
+TasksMax=256
+CPUQuota=200%
+
+ExecStart=/usr/local/bin/paperclip-copilot-adapter
+
+# stdin/stdout/stderr all pipe through journald. Rationale: our JSON
+# log lines become native journald entries and can be shipped to the
+# SIEM with minimal glue.
+StandardInput=null
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+# Not enabled by default — this unit is invoked on-demand by Paperclip.
+WantedBy=multi-user.target

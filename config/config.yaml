@@ -1,0 +1,51 @@
+# paperclip-copilot-adapter — default config.
+#
+# Every value here can be overridden via env var of the form
+#   PAPERCLIP_COPILOT_<FIELD_UPPER>
+# so Paperclip can tune per-agent behaviour through its agent config
+# without touching this file.
+#
+# SECRETS DO NOT BELONG IN THIS FILE. GitHub auth is inherited from the
+# `gh auth` state of the user running the adapter process. If you see
+# yourself about to paste a token here, stop.
+
+# ----- Copilot session -----
+
+# The model string the Copilot SDK will request. Must be a model the
+# user's Copilot subscription has access to. Common choices:
+#   - gpt-5
+#   - claude-sonnet-4-5
+#   - claude-opus-4-5
+# Run `gh copilot models` to see what's available to your account.
+model: gpt-5
+
+# Hard timeout for a single Copilot invocation (seconds). The adapter
+# enforces this on its own; if Copilot is still working when we hit
+# this limit we abort the session and (depending on max_attempts) retry.
+timeout_sec: 300
+
+# Max retry attempts on transient errors (rate-limit, network). Auth
+# and quota errors are NOT retried — see copilot_runner.py.
+max_attempts: 3
+
+# ----- Skills -----
+# Directories containing Paperclip-style SKILL.md files that Copilot
+# can load at runtime. Typically this points at a shared directory
+# under your Paperclip installation.
+skill_directories:
+  - /etc/paperclip/skills
+
+# ----- SSRF allow-list -----
+# Host names this adapter may contact over HTTP. Future-proofing:
+# the adapter itself currently only talks to the local Copilot CLI
+# over JSON-RPC (loopback), so this list is only consulted if you
+# extend the adapter with custom tools. Keep it tight.
+allowed_hostnames:
+  - localhost
+  - 127.0.0.1
+  - github.com
+  - api.github.com
+
+# ----- Logging -----
+# One of DEBUG / INFO / WARN / ERROR / CRITICAL.
+log_level: INFO

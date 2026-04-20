@@ -1,0 +1,2 @@
+[console_scripts]
+paperclip-copilot-adapter = copilot_adapter.main:main
